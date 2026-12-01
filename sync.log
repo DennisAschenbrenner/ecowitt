@@ -558,3 +558,4 @@
 [2026-12-01 07:32:22] Lauf OK – keine neuen Daten zum Hochladen vorhanden.
 [2026-12-01 07:42:26] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Max retries exceeded with url: /ecowitt_data/upload_10min_eco-mi.php (Caused by NewConnectionError("HTTPSConnection(host='audinator-stations.net', port=443): Failed to establish a new connection: [Errno 101] Network is unreachable"))
 [2026-12-01 07:42:26] Lauf OK – keine neuen Daten zum Hochladen vorhanden.
+[2026-12-01 07:52:26] Erfolgreich 3 neue Einträge hochgeladen (Stand: 2026-12-01 08:40:00).
