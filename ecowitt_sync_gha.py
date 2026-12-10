@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime, timedelta
 import os
 from zoneinfo import ZoneInfo
@@ -154,26 +155,25 @@ if os.path.exists(STATUS_DATEI):
     letzter_ts = sf.read().strip()
 
 hochgeladen = 0
+fehler_aufgetreten = False
+
 with requests.Session() as session:
-  with open(CSV_DATEINAME, encoding="utf-8-sig") as f:
-    next(f)  # Kopfzeile überspringen
-    for zeile in f:
-      if not zeile.strip():
+  with open(CSV_DATEINAME, mode="r", encoding="utf-8-sig") as f:
+    reader = csv.DictReader(f, delimiter=";")
+    for zeile in reader:
+      ts = zeile.get("timestamp", "").strip()
+      if not ts or (letzter_ts and ts <= letzter_ts):
         continue
 
-      teile = zeile.strip().split(";")
-      ts = teile[0]
-
-      if letzter_ts and ts <= letzter_ts:
-        continue
-
+      # Fallback auf Spaltenposition, falls die Spaltennamen in deiner CSV abweichen
+      werte = list(zeile.values())
       payload = {
           "api_key": TOKEN,
-          "timestamp": teile[0],
-          "wind_mean": teile[1],
-          "wind_max": teile[2],
-          "wind_dir_mean": teile[3],
-          "wind_dir_mean10": teile[4],
+          "timestamp": ts,
+          "wind_mean": zeile.get("wind_speed") or werte[1],
+          "wind_max": zeile.get("wind_gust") or werte[2],
+          "wind_dir_mean": zeile.get("wind_direction") or werte[3],
+          "wind_dir_mean10": zeile.get("10min_wind_direction") or werte[4],
       }
 
       try:
@@ -188,9 +188,11 @@ with requests.Session() as session:
               f"Upload-Fehler bei {ts} -> HTTP {res.status_code}:"
               f" {res.text.strip()[:100]}"
           )
+          fehler_aufgetreten = True
           break
       except Exception as e:
         log(f"Verbindungsfehler beim Upload: {e}")
+        fehler_aufgetreten = True
         break
 
 if hochgeladen > 0:
@@ -200,5 +202,5 @@ if hochgeladen > 0:
       f"Erfolgreich {hochgeladen} neue Einträge hochgeladen (Stand:"
       f" {letzter_ts})."
   )
-else:
+elif not fehler_aufgetreten:
   log("Lauf OK – keine neuen Daten zum Hochladen vorhanden.")
