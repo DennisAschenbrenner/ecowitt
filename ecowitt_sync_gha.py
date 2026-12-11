@@ -19,6 +19,7 @@ url = os.environ.get("URL_ECOWITT")
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 CSV_DATEINAME = os.path.join(ORDNER, "ecowitt_wind_10min.csv")
 STATUS_DATEI = os.path.join(ORDNER, "hochgeladene_timestamps.txt")
+ALTE_STATUS_DATEI = os.path.join(ORDNER, "letzter_upload.txt")
 LOG_DATEI = os.path.join(ORDNER, "sync.log")
 
 
@@ -102,8 +103,6 @@ for col in df.columns:
     agg_regeln[col] = "mean"
 
 df_10min = df.resample("10min", label="right", closed="left").agg(agg_regeln)
-
-# Leere Intervalle (NaN) entfernen, damit keine Lücken als leere Zeilen gespeichert werden
 df_10min = df_10min.dropna(how="all")
 
 for col in df_10min.columns:
@@ -117,8 +116,11 @@ df_neu = df_10min.reset_index()
 # ==========================================
 # 4. LOKALE CSV ERWEITERN & SPEICHERN
 # ==========================================
+# Merken, welche Timestamps VOR diesem Lauf schon in der CSV waren
+vorhandene_csv_ts = set()
 if os.path.exists(CSV_DATEINAME):
   df_alt = pd.read_csv(CSV_DATEINAME, sep=";", encoding="utf-8-sig")
+  vorhandene_csv_ts = set(df_alt["timestamp"].astype(str))
   df_gesamt = pd.concat([df_alt, df_neu], ignore_index=True)
   df_gesamt = df_gesamt.drop_duplicates(subset=["timestamp"], keep="last")
   df_gesamt = df_gesamt.sort_values(by="timestamp").reset_index(drop=True)
@@ -132,22 +134,15 @@ df_gesamt.to_csv(CSV_DATEINAME, sep=";", index=False, encoding="utf-8-sig")
 # ==========================================
 bereits_hochgeladen = set()
 
-# Alte Status-Datei (falls noch vorhanden) übernehmen, damit nicht alles neu gesendet wird
-alte_status_datei = os.path.join(ORDNER, "letzter_upload.txt")
-if os.path.exists(alte_status_datei) and not os.path.exists(STATUS_DATEI):
-  with open(alte_status_datei, "r", encoding="utf-8") as sf:
-    alter_ts = sf.read().strip()
-    if alter_ts:
-      # Alle Timestamps aus der CSV bis zum alten Stand als erledigt markieren
-      for ts in df_gesamt["timestamp"]:
-        if ts <= alter_ts:
-          bereits_hochgeladen.add(ts)
-
 if os.path.exists(STATUS_DATEI):
   with open(STATUS_DATEI, "r", encoding="utf-8") as sf:
     bereits_hochgeladen.update(
         zeile.strip() for zeile in sf if zeile.strip()
     )
+elif os.path.exists(ALTE_STATUS_DATEI):
+  # Nur die Timestamps als erledigt markieren, die VORHER schon in der CSV standen!
+  # Fehlende Lücken (wie 13:20:00) werden dadurch NICHT blockiert und sofort hochgeladen.
+  bereits_hochgeladen.update(vorhandene_csv_ts)
 
 hochgeladen = 0
 with requests.Session() as session:
@@ -160,12 +155,7 @@ with requests.Session() as session:
       teile = zeile.strip().split(";")
       ts = teile[0]
 
-      # Überspringen, wenn dieser exakte Zeitstempel schon hochgeladen wurde
       if ts in bereits_hochgeladen:
-        continue
-
-      # Überspringen, falls Werte leer sind
-      if any(val == "" or val.lower() == "nan" for val in teile[1:5]):
         continue
 
       payload = {
@@ -195,10 +185,10 @@ with requests.Session() as session:
         break
 
 if hochgeladen > 0:
-  # Nur die letzten 500 Timestamps speichern, damit die Datei klein bleibt
   letzte_500 = sorted(bereits_hochgeladen)[-500:]
   with open(STATUS_DATEI, "w", encoding="utf-8") as sf:
     sf.write("\n".join(letzte_500) + "\n")
   log(f"Erfolgreich {hochgeladen} neue/nachgetragene Einträge hochgeladen.")
 else:
   log("Lauf OK – keine neuen Daten zum Hochladen vorhanden.")
+
