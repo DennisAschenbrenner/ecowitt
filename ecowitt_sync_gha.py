@@ -101,14 +101,18 @@ for col in df.columns:
   else:
     agg_regeln[col] = "mean"
 
-df_10min = df.resample("10min", label="right", closed="left").agg(agg_regeln)
+resampler = df.resample("10min", label="right", closed="left")
+df_10min = resampler.agg(agg_regeln)
+anzahl_werte = resampler.count().max(axis=1)
 
-# Das allerletzte (noch unvollständige) 10-Minuten-Intervall verwerfen
-if len(df_10min) > 1:
-  df_10min = df_10min.iloc[:-1]
-
-# Nur Zeilen behalten, die auch wirklich Daten enthalten
-df_10min = df_10min.dropna(how="all")
+# Behalte nur Intervalle, die:
+# - komplett leer NICHT sind (anzahl_werte > 0) UND
+# - entweder beide 5-Min-Werte haben (>= 2) ODER schon älter als 15 Min sind (falls ein 5-Min-Wert ausgefallen ist)
+grenze_alt = jetzt - timedelta(minutes=15)
+gueltig = (anzahl_werte >= 2) | (
+    (anzahl_werte == 1) & (df_10min.index <= grenze_alt)
+)
+df_10min = df_10min[gueltig]
 
 for col in df_10min.columns:
   if "direction" not in col:
@@ -133,7 +137,7 @@ else:
 
 df_gesamt.to_csv(CSV_DATEINAME, sep=";", index=False, encoding="utf-8-sig")
 
-# Prüfen, welche Timestamps aus dem 24h-Abruf NEU in der CSV sind (inkl. geschlossener Lücken!)
+# Neue Zeitstempel erkennen (auch nachträglich gefüllte Lücken der letzten 24h)
 neue_timestamps = set(df_neu["timestamp"].astype(str)) - alte_timestamps
 
 # ==========================================
@@ -155,7 +159,6 @@ with requests.Session() as session:
       teile = zeile.strip().split(";")
       ts = teile[0]
 
-      # Hochladen, wenn es neuer als letzter_ts ist ODER eine neu gefüllte Lücke aus den letzten 24h ist
       ist_neuer = not letzter_ts or ts > letzter_ts
       ist_luecke = ts in neue_timestamps
 
