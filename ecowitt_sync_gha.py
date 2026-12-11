@@ -1,4 +1,3 @@
-import csv
 from datetime import datetime, timedelta
 import os
 from zoneinfo import ZoneInfo
@@ -17,13 +16,9 @@ URL = os.environ.get("URL")
 url = os.environ.get("URL_ECOWITT")
 
 # Ordner der .py-Datei automatisch ermitteln
-ORDNER = (
-    os.path.dirname(os.path.abspath(__file__))
-    if "__file__" in locals()
-    else os.getcwd()
-)
+ORDNER = os.path.dirname(os.path.abspath(__file__))
 CSV_DATEINAME = os.path.join(ORDNER, "ecowitt_wind_10min.csv")
-STATUS_DATEI = os.path.join(ORDNER, "letzter_upload.txt")
+STATUS_DATEI = os.path.join(ORDNER, "hochgeladene_timestamps.txt")
 LOG_DATEI = os.path.join(ORDNER, "sync.log")
 
 
@@ -36,21 +31,16 @@ def log(nachricht):
 
 
 # ==========================================
-# 2. API-ABRUF (AKTUELLER TAG AB 00:00 UHR IN m/s)
+# 2. API-ABRUF (LETZTE 24 STUNDEN IN m/s)
 # ==========================================
 jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
-start_zeit = jetzt.replace(hour=0, minute=0, second=0, microsecond=0)
-
-# Kurz nach Mitternacht (00:00 - 00:15) auch den Vortag mitnehmen,
-# damit das letzte 10-Minuten-Intervall (23:50 - 00:00) komplett (2x 5min) vorliegt
-if jetzt.hour == 0 and jetzt.minute <= 15:
-  start_zeit = start_zeit - timedelta(days=1)
+vor_24h = jetzt - timedelta(hours=24)
 
 params = {
     "application_key": APPLICATION_KEY,
     "api_key": API_KEY,
     "mac": MAC_ADRESSE,
-    "start_date": start_zeit.strftime("%Y-%m-%d %H:%M:%S"),
+    "start_date": vor_24h.strftime("%Y-%m-%d %H:%M:%S"),
     "end_date": jetzt.strftime("%Y-%m-%d %H:%M:%S"),
     "cycle_type": "5min",
     "call_back": "wind",
@@ -111,19 +101,10 @@ for col in df.columns:
   else:
     agg_regeln[col] = "mean"
 
-resampler = df.resample("10min", label="right", closed="left")
-df_10min = resampler.agg(agg_regeln)
-anzahl_5min = resampler.count()
+df_10min = df.resample("10min", label="right", closed="left").agg(agg_regeln)
 
-# Nur 10-Minuten-Intervalle behalten, in denen mindestens 2x 5-Min-Werte vorliegen
-df_10min = df_10min[(anzahl_5min >= 2).all(axis=1)]
-
-if df_10min.empty:
-  log(
-      "Noch kein vollständiges 10-Minuten-Intervall (2x 5min) vorhanden – warte"
-      " auf nächsten Lauf."
-  )
-  exit()
+# Leere Intervalle (NaN) entfernen, damit keine Lücken als leere Zeilen gespeichert werden
+df_10min = df_10min.dropna(how="all")
 
 for col in df_10min.columns:
   if "direction" not in col:
@@ -149,31 +130,51 @@ df_gesamt.to_csv(CSV_DATEINAME, sep=";", index=False, encoding="utf-8-sig")
 # ==========================================
 # 5. PER HTTP POST AUF DEN SERVER HOCHLADEN
 # ==========================================
-letzter_ts = ""
+bereits_hochgeladen = set()
+
+# Alte Status-Datei (falls noch vorhanden) übernehmen, damit nicht alles neu gesendet wird
+alte_status_datei = os.path.join(ORDNER, "letzter_upload.txt")
+if os.path.exists(alte_status_datei) and not os.path.exists(STATUS_DATEI):
+  with open(alte_status_datei, "r", encoding="utf-8") as sf:
+    alter_ts = sf.read().strip()
+    if alter_ts:
+      # Alle Timestamps aus der CSV bis zum alten Stand als erledigt markieren
+      for ts in df_gesamt["timestamp"]:
+        if ts <= alter_ts:
+          bereits_hochgeladen.add(ts)
+
 if os.path.exists(STATUS_DATEI):
   with open(STATUS_DATEI, "r", encoding="utf-8") as sf:
-    letzter_ts = sf.read().strip()
+    bereits_hochgeladen.update(
+        zeile.strip() for zeile in sf if zeile.strip()
+    )
 
 hochgeladen = 0
-fehler_aufgetreten = False
-
 with requests.Session() as session:
-  with open(CSV_DATEINAME, mode="r", encoding="utf-8-sig") as f:
-    reader = csv.DictReader(f, delimiter=";")
-    for zeile in reader:
-      ts = zeile.get("timestamp", "").strip()
-      if not ts or (letzter_ts and ts <= letzter_ts):
+  with open(CSV_DATEINAME, encoding="utf-8-sig") as f:
+    next(f)  # Kopfzeile überspringen
+    for zeile in f:
+      if not zeile.strip():
         continue
 
-      # Fallback auf Spaltenposition, falls die Spaltennamen in deiner CSV abweichen
-      werte = list(zeile.values())
+      teile = zeile.strip().split(";")
+      ts = teile[0]
+
+      # Überspringen, wenn dieser exakte Zeitstempel schon hochgeladen wurde
+      if ts in bereits_hochgeladen:
+        continue
+
+      # Überspringen, falls Werte leer sind
+      if any(val == "" or val.lower() == "nan" for val in teile[1:5]):
+        continue
+
       payload = {
           "api_key": TOKEN,
-          "timestamp": ts,
-          "wind_mean": zeile.get("wind_speed") or werte[1],
-          "wind_max": zeile.get("wind_gust") or werte[2],
-          "wind_dir_mean": zeile.get("wind_direction") or werte[3],
-          "wind_dir_mean10": zeile.get("10min_wind_direction") or werte[4],
+          "timestamp": teile[0],
+          "wind_mean": teile[1],
+          "wind_max": teile[2],
+          "wind_dir_mean": teile[3],
+          "wind_dir_mean10": teile[4],
       }
 
       try:
@@ -181,26 +182,23 @@ with requests.Session() as session:
         if res.status_code == 200 and not res.text.strip().startswith(
             "<!DOCTYPE"
         ):
-          letzter_ts = ts
+          bereits_hochgeladen.add(ts)
           hochgeladen += 1
         else:
           log(
               f"Upload-Fehler bei {ts} -> HTTP {res.status_code}:"
               f" {res.text.strip()[:100]}"
           )
-          fehler_aufgetreten = True
           break
       except Exception as e:
         log(f"Verbindungsfehler beim Upload: {e}")
-        fehler_aufgetreten = True
         break
 
 if hochgeladen > 0:
+  # Nur die letzten 500 Timestamps speichern, damit die Datei klein bleibt
+  letzte_500 = sorted(bereits_hochgeladen)[-500:]
   with open(STATUS_DATEI, "w", encoding="utf-8") as sf:
-    sf.write(letzter_ts)
-  log(
-      f"Erfolgreich {hochgeladen} neue Einträge hochgeladen (Stand:"
-      f" {letzter_ts})."
-  )
-elif not fehler_aufgetreten:
+    sf.write("\n".join(letzte_500) + "\n")
+  log(f"Erfolgreich {hochgeladen} neue/nachgetragene Einträge hochgeladen.")
+else:
   log("Lauf OK – keine neuen Daten zum Hochladen vorhanden.")
