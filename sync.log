@@ -3079,3 +3079,4 @@
 [2026-12-19 00:22:27] Erfolgreich 1 neue Einträge hochgeladen (Stand: 2026-12-19 01:20:00).
 [2026-12-19 00:32:30] Erfolgreich 1 neue Einträge hochgeladen (Stand: 2026-12-19 01:30:00).
 [2026-12-19 00:42:47] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Read timed out. (read timeout=10)
+[2026-12-19 00:52:34] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Read timed out. (read timeout=10)
