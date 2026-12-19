@@ -3177,3 +3177,4 @@
 [2026-12-19 15:52:40] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Read timed out. (read timeout=10)
 [2026-12-19 16:02:55] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Read timed out. (read timeout=10)
 [2026-12-19 16:12:44] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Read timed out. (read timeout=10)
+[2026-12-19 16:22:29] Upload-Fehler bei 2026-12-19 02:40:00 -> HTTP 500: 
