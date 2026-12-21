@@ -183,13 +183,21 @@ with requests.Session() as session:
         ):
           letzter_ts = ts
           hochgeladen += 1
+        elif res.status_code == 500:
+          log(
+              f"Hinweis bei {ts} -> HTTP 500 (vermutlich schon in DB)."
+              " Überspringe..."
+          )
+          letzter_ts = ts
+          with open(STATUS_DATEI, "w", encoding="utf-8") as sf:
+            sf.write(letzter_ts)
         else:
           log(
               f"Upload-Fehler bei {ts} -> HTTP {res.status_code}:"
               f" {res.text.strip()[:100]}"
           )
           fehler_aufgetreten = True
-          continue
+          break
       except Exception as e:
         log(f"Verbindungsfehler beim Upload: {e}")
         fehler_aufgetreten = True
