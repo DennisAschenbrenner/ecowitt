@@ -189,7 +189,7 @@ with requests.Session() as session:
               f" {res.text.strip()[:100]}"
           )
           fehler_aufgetreten = True
-          break
+          continue
       except Exception as e:
         log(f"Verbindungsfehler beim Upload: {e}")
         fehler_aufgetreten = True
