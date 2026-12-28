@@ -4474,3 +4474,4 @@
 [2026-12-28 15:22:40] Hinweis bei 2026-12-28 15:40:00 -> HTTP 500 (vermutlich schon in DB). Überspringe...
 [2026-12-28 15:22:51] Verbindungsfehler beim Upload: HTTPSConnectionPool(host='audinator-stations.net', port=443): Read timed out. (read timeout=10)
 [2026-12-28 15:32:47] Erfolgreich 5 neue Einträge hochgeladen (Stand: 2026-12-28 16:30:00).
+[2026-12-28 15:42:30] Erfolgreich 1 neue Einträge hochgeladen (Stand: 2026-12-28 16:40:00).
