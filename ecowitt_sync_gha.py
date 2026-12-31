@@ -209,6 +209,10 @@ with requests.Session() as session:
                     hochgeladen += 1
                 elif res.status_code == 500:
                     log(
+                        f"HTTP 500 bei {ts} | Antwort: {res.text.strip()[:200]} |"
+                        f" Gesendet: {payload}"
+                    )
+                    log(
                         f"Hinweis bei {ts} -> HTTP 500 (vermutlich schon in DB)."
                         " Überspringe..."
                     )
